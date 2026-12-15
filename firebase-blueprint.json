@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Authenticated customer profile and saved South African delivery preferences",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the customer"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Customer full name"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer South African contact phone number"
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional customer email address"
+        },
+        "defaultSuburb": {
+          "type": "string",
+          "description": "Default delivery suburb"
+        },
+        "defaultAddress": {
+          "type": "string",
+          "description": "Default street delivery address"
+        },
+        "dietaryNote": {
+          "type": "string",
+          "description": "Default kitchen preference or dietary note"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was updated (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": ["userId", "fullName", "phone", "createdAt", "updatedAt"]
+    },
+    "CustomerOrder": {
+      "title": "CustomerOrder",
+      "description": "Food order with server-validated ZAR totals and live tracking status",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "description": "Human-readable restaurant order reference"
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer full name for the order"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer phone number"
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional email address"
+        },
+        "fulfillmentType": {
+          "type": "string",
+          "enum": ["DELIVERY", "COLLECTION"],
+          "description": "Order fulfillment method"
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "description": "Street address when DELIVERY"
+        },
+        "suburb": {
+          "type": "string",
+          "description": "Suburb when DELIVERY"
+        },
+        "deliveryInstructions": {
+          "type": "string",
+          "description": "Optional gate code or courier note"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["CARD_ON_DELIVERY", "INSTANT_EFT", "CASH"],
+          "description": "Selected payment method"
+        },
+        "orderNotes": {
+          "type": "string",
+          "description": "Optional kitchen notes"
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of customized order line items"
+        },
+        "subtotalCents": {
+          "type": "integer",
+          "description": "Authoritative subtotal in ZAR cents"
+        },
+        "deliveryFeeCents": {
+          "type": "integer",
+          "description": "Authoritative delivery fee in ZAR cents"
+        },
+        "totalCents": {
+          "type": "integer",
+          "description": "Authoritative final total in ZAR cents"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "RECEIVED",
+            "PREPARING",
+            "QUALITY_CHECK",
+            "OUT_FOR_DELIVERY",
+            "READY_FOR_COLLECTION",
+            "COMPLETED",
+            "CANCELLED"
+          ],
+          "description": "Live order tracking stage"
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "description": "Estimated preparation/delivery duration in minutes"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "customerName",
+        "phone",
+        "fulfillmentType",
+        "paymentMethod",
+        "items",
+        "subtotalCents",
+        "deliveryFeeCents",
+        "totalCents",
+        "status",
+        "estimatedMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MenuCategory": {
+      "title": "MenuCategory",
+      "description": "Editable restaurant food category",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name of the food category"
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Short category tagline"
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Ordering position in the menu"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether category is active in menu"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["name", "sortOrder", "enabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Customer profile and saved delivery details scoped to authenticated user"
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CustomerOrder" },
+      "description": "User-scoped customer orders with server-validated ZAR pricing and live tracking"
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/MenuCategory" },
+      "description": "User/owner editable menu category customization"
+    }
+  }
+}

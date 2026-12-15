@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCustomerProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             data.phone is string && data.phone.size() <= 25 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('defaultSuburb' in data) || (data.defaultSuburb is string && data.defaultSuburb.size() <= 80)) &&
+             (!('defaultAddress' in data) || (data.defaultAddress is string && data.defaultAddress.size() <= 200)) &&
+             (!('dietaryNote' in data) || (data.dietaryNote is string && data.dietaryNote.size() <= 200)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDeliveryRule(data) {
+      return (data.fulfillmentType == 'COLLECTION' &&
+              data.deliveryFeeCents == 0 &&
+              (!('deliveryAddress' in data) || (data.deliveryAddress is string && data.deliveryAddress.size() <= 200)) &&
+              (!('suburb' in data) || (data.suburb is string && data.suburb.size() <= 80))) ||
+             (data.fulfillmentType == 'DELIVERY' &&
+              'deliveryAddress' in data && data.deliveryAddress is string && data.deliveryAddress.size() >= 4 && data.deliveryAddress.size() <= 200 &&
+              'suburb' in data && data.suburb is string && data.suburb.size() >= 2 && data.suburb.size() <= 80 &&
+              ((data.subtotalCents >= 35000 && data.deliveryFeeCents == 0) ||
+               (data.subtotalCents < 35000 && data.deliveryFeeCents == 3500)));
+    }
+
+    function isValidCustomerOrder(data) {
+      return data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 24 &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+             data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.fulfillmentType in ['DELIVERY', 'COLLECTION'] &&
+             (!('deliveryInstructions' in data) || (data.deliveryInstructions is string && data.deliveryInstructions.size() <= 200)) &&
+             data.paymentMethod in ['CARD_ON_DELIVERY', 'INSTANT_EFT', 'CASH'] &&
+             (!('orderNotes' in data) || (data.orderNotes is string && data.orderNotes.size() <= 250)) &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 25 && data.items[0] is map &&
+             data.subtotalCents is int && data.subtotalCents > 0 && data.subtotalCents <= 5000000 &&
+             data.deliveryFeeCents is int && data.deliveryFeeCents >= 0 && data.deliveryFeeCents <= 10000 &&
+             data.totalCents is int && data.totalCents == data.subtotalCents + data.deliveryFeeCents &&
+             isValidDeliveryRule(data) &&
+             data.status in ['RECEIVED', 'PREPARING', 'QUALITY_CHECK', 'OUT_FOR_DELIVERY', 'READY_FOR_COLLECTION', 'COMPLETED', 'CANCELLED'] &&
+             data.estimatedMinutes is int && data.estimatedMinutes >= 0 && data.estimatedMinutes <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStatusTransition(prevStatus, nextStatus, fulfillmentType) {
+      return (prevStatus == 'RECEIVED' && nextStatus in ['PREPARING', 'CANCELLED']) ||
+             (prevStatus == 'PREPARING' && nextStatus == 'QUALITY_CHECK') ||
+             (prevStatus == 'QUALITY_CHECK' && fulfillmentType == 'DELIVERY' && nextStatus == 'OUT_FOR_DELIVERY') ||
+             (prevStatus == 'QUALITY_CHECK' && fulfillmentType == 'COLLECTION' && nextStatus == 'READY_FOR_COLLECTION') ||
+             (prevStatus in ['OUT_FOR_DELIVERY', 'READY_FOR_COLLECTION'] && nextStatus == 'COMPLETED');
+    }
+
+    function isValidMenuCategory(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+             (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 100)) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             data.enabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'phone', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'phone', 'email',
+                         'defaultSuburb', 'defaultAddress', 'dietaryNote',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCustomerProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidCustomerProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'phone', 'email',
+                         'defaultSuburb', 'defaultAddress', 'dietaryNote',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         incoming().keys().hasAll([
+                           'orderNumber', 'customerName', 'phone', 'fulfillmentType',
+                           'paymentMethod', 'items', 'subtotalCents', 'deliveryFeeCents',
+                           'totalCents', 'status', 'estimatedMinutes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'orderNumber', 'customerName', 'phone', 'email',
+                           'fulfillmentType', 'deliveryAddress', 'suburb', 'deliveryInstructions',
+                           'paymentMethod', 'orderNotes', 'items', 'subtotalCents',
+                           'deliveryFeeCents', 'totalCents', 'status', 'estimatedMinutes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().status == 'RECEIVED' &&
+                         isValidCustomerOrder(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         isValidCustomerOrder(incoming()) &&
+                         !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+                         incoming().orderNumber == existing().orderNumber &&
+                         incoming().subtotalCents == existing().subtotalCents &&
+                         incoming().deliveryFeeCents == existing().deliveryFeeCents &&
+                         incoming().totalCents == existing().totalCents &&
+                         incoming().fulfillmentType == existing().fulfillmentType &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidStatusTransition(existing().status, incoming().status, existing().fulfillmentType) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'estimatedMinutes', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+      }
+
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(categoryId) &&
+                         incoming().keys().hasAll(['name', 'sortOrder', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'subtitle', 'sortOrder', 'enabled', 'createdAt', 'updatedAt']) &&
+                         isValidMenuCategory(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(categoryId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidMenuCategory(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'subtitle', 'sortOrder', 'enabled', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+    }
+  }
+}

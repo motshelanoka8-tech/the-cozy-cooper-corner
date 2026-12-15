@@ -1,0 +1,6 @@
+{
+  "name": "The Cozy Coop Corner",
+  "description": "Mobile-first South African chicken restaurant ordering app with customizable meals, persistent cart, checkout, and live order tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
